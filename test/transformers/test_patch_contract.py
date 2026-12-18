@@ -296,6 +296,20 @@ def test_mistral_family_patches_use_same_objects_at_old_and_new_paths():
         assert getattr(monkey_patch, lce_name) is getattr(mistral, lce_name)
 
 
+def test_gemma_patches_use_same_objects_at_old_and_new_paths():
+    from liger_kernel.transformers._patches import gemma
+
+    for model_type in ("gemma", "gemma2", "gemma3", "gemma3_text", "gemma4", "gemma4_text", "paligemma"):
+        name = f"apply_liger_kernel_to_{model_type}"
+        patch = getattr(gemma, name)
+        assert MODEL_TYPE_TO_APPLY_LIGER_FN[model_type] is patch
+        assert getattr(monkey_patch, name) is patch
+        assert getattr(liger_transformers, name) is patch
+
+    for name in ("gemma_lce_forward", "gemma2_lce_forward", "LigerGEGLUMLPForGemma4"):
+        assert getattr(monkey_patch, name) is getattr(gemma, name)
+
+
 def test_patch_and_auto_model_exports_are_lazy():
     from liger_kernel.transformers.auto_model import AutoLigerKernelForCausalLM
 
