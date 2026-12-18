@@ -4,23 +4,12 @@
 
 import cuda.tile as ct
 
+from liger_kernel.ops._host_utils import _next_power_of_2 as _next_power_of_2
+
 ConstBool = ct.Constant[bool]
 ConstInt = ct.Constant[int]
 
 LOG2E = 1.4426950408889634
-
-
-def _next_power_of_2(n: int):
-    """Return the smallest power of 2 greater than or equal to n."""
-    n -= 1
-    n |= n >> 1
-    n |= n >> 2
-    n |= n >> 4
-    n |= n >> 8
-    n |= n >> 16
-    n |= n >> 32
-    n += 1
-    return n
 
 
 def _select_cross_entropy_block_size(vocab_size: int) -> int:
