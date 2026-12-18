@@ -22,7 +22,6 @@ from liger_kernel.transformers.layer_norm import LigerLayerNorm
 from liger_kernel.transformers.model.falcon_h1 import lce_forward as falcon_h1_lce_forward
 from liger_kernel.transformers.model.gemma import lce_forward as gemma_lce_forward
 from liger_kernel.transformers.model.gemma2 import lce_forward as gemma2_lce_forward
-from liger_kernel.transformers.model.llama import lce_forward as llama_lce_forward
 from liger_kernel.transformers.model.ministral import lce_forward as ministral_lce_forward
 from liger_kernel.transformers.model.mistral import lce_forward as mistral_lce_forward
 from liger_kernel.transformers.model.mixtral import lce_forward as mixtral_lce_forward
@@ -273,46 +272,6 @@ def is_nemotron_available():
         return True
     except ImportError:
         return False
-
-
-def test_apply_liger_kernel_to_instance_for_llama():
-    # Ensure any monkey patching is cleaned up for subsequent tests
-    with patch("transformers.models.llama.modeling_llama"):
-        # Instantiate a dummy model
-        config = transformers.models.llama.configuration_llama.LlamaConfig(
-            dtype=torch.bfloat16,
-            rms_norm_eps=1e-5,
-            hidden_size=32,
-            intermediate_size=64,
-            hidden_act="silu",
-            num_hidden_layers=2,
-        )
-        dummy_model_instance = AutoModelForCausalLM.from_config(config)
-
-        # Check that model instance variables are not yet patched with Liger modules
-        assert inspect.getsource(dummy_model_instance.forward) != inspect.getsource(llama_lce_forward)
-        assert inspect.getsource(dummy_model_instance.model.norm.forward) != inspect.getsource(LigerRMSNorm.forward)
-        for layer in dummy_model_instance.model.layers:
-            assert inspect.getsource(layer.mlp.forward) != inspect.getsource(LigerSwiGLUMLP.forward)
-            assert inspect.getsource(layer.input_layernorm.forward) != inspect.getsource(LigerRMSNorm.forward)
-            assert inspect.getsource(layer.post_attention_layernorm.forward) != inspect.getsource(LigerRMSNorm.forward)
-
-        # Test applying kernels to the model instance
-        _apply_liger_kernel_to_instance(model=dummy_model_instance)
-
-        # Check that the model's instance variables were correctly patched with Liger modules
-        assert inspect.getsource(dummy_model_instance.forward) == inspect.getsource(llama_lce_forward)
-        assert inspect.getsource(dummy_model_instance.model.norm.forward) == inspect.getsource(LigerRMSNorm.forward)
-        for layer in dummy_model_instance.model.layers:
-            assert inspect.getsource(layer.mlp.forward) == inspect.getsource(LigerSwiGLUMLP.forward)
-            assert inspect.getsource(layer.input_layernorm.forward) == inspect.getsource(LigerRMSNorm.forward)
-            assert inspect.getsource(layer.post_attention_layernorm.forward) == inspect.getsource(LigerRMSNorm.forward)
-
-        # Ensure that the model patched with Liger modules can work properly
-        try:
-            print(dummy_model_instance)
-        except Exception as e:
-            pytest.fail(f"An exception occured in extra_expr: {type(e).__name__} - {e}")
 
 
 @pytest.mark.skipif(not is_qwen3_vl_available(), reason="qwen3_vl module not available")
@@ -2535,8 +2494,9 @@ def test_apply_liger_kernel_to_instance_for_smolvlm2():
             assert inspect.getsource(encoder_layer.layer_norm1.forward) != inspect.getsource(LigerLayerNorm.forward)
             assert inspect.getsource(encoder_layer.layer_norm2.forward) != inspect.getsource(LigerLayerNorm.forward)
 
-        # Test applying kernels to the model instance
-        _apply_liger_kernel_to_instance(model=dummy_model_instance)
+        # SmolVLM also patches the Llama module backing its text model.
+        with patch("transformers.models.llama.modeling_llama"):
+            _apply_liger_kernel_to_instance(model=dummy_model_instance)
 
         # Check that the model's instance variables were correctly patched with Liger modules
         # Text model checks

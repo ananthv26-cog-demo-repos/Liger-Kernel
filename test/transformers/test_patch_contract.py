@@ -265,6 +265,24 @@ def test_registry_and_reexports_preserve_identity(patch_api_snapshot):
     assert liger_transformers._apply_liger_kernel_to_instance is _apply_liger_kernel_to_instance
 
 
+def test_llama_patch_uses_same_objects_at_old_and_new_paths():
+    from liger_kernel.transformers._patches import _common
+    from liger_kernel.transformers._patches import llama
+
+    assert MODEL_TYPE_TO_APPLY_LIGER_FN["llama"] is llama.apply_liger_kernel_to_llama
+    assert monkey_patch.apply_liger_kernel_to_llama is llama.apply_liger_kernel_to_llama
+    assert liger_transformers.apply_liger_kernel_to_llama is llama.apply_liger_kernel_to_llama
+    assert monkey_patch.llama_lce_forward is llama.llama_lce_forward
+    for name in (
+        "_bind_method_to_module",
+        "_patch_geglu_module",
+        "_patch_layer_norm_module",
+        "_patch_rms_norm_module",
+        "_patch_swiglu_module",
+    ):
+        assert getattr(monkey_patch, name) is getattr(_common, name)
+
+
 def test_patch_and_auto_model_exports_are_lazy():
     from liger_kernel.transformers.auto_model import AutoLigerKernelForCausalLM
 

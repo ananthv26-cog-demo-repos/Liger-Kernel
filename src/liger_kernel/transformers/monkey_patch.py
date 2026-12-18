@@ -3,7 +3,7 @@ import logging
 
 from functools import partial
 from types import MethodType
-from typing import Callable
+from typing import Callable as Callable
 from typing import Optional
 
 import transformers
@@ -11,6 +11,14 @@ import transformers
 from packaging import version
 from transformers import PreTrainedModel
 
+from liger_kernel.transformers._patches._common import PEFT_AVAILABLE as PEFT_AVAILABLE
+from liger_kernel.transformers._patches._common import _bind_method_to_module
+from liger_kernel.transformers._patches._common import _patch_geglu_module
+from liger_kernel.transformers._patches._common import _patch_layer_norm_module
+from liger_kernel.transformers._patches._common import _patch_rms_norm_module
+from liger_kernel.transformers._patches._common import _patch_swiglu_module
+from liger_kernel.transformers._patches.llama import apply_liger_kernel_to_llama
+from liger_kernel.transformers._patches.llama import llama_lce_forward as llama_lce_forward
 from liger_kernel.transformers.cross_entropy import LigerCrossEntropyLoss
 from liger_kernel.transformers.functional import liger_cross_entropy
 from liger_kernel.transformers.geglu import LigerGEGLUMLP
@@ -20,7 +28,6 @@ from liger_kernel.transformers.model.falcon_h1 import lce_forward as falcon_h1_l
 from liger_kernel.transformers.model.gemma import lce_forward as gemma_lce_forward
 from liger_kernel.transformers.model.gemma2 import lce_forward as gemma2_lce_forward
 from liger_kernel.transformers.model.gpt_oss import lce_forward as gpt_oss_lce_forward
-from liger_kernel.transformers.model.llama import lce_forward as llama_lce_forward
 from liger_kernel.transformers.model.llava import lce_forward as llava_lce_forward
 from liger_kernel.transformers.model.ministral import lce_forward as ministral_lce_forward
 from liger_kernel.transformers.model.mistral import lce_forward as mistral_lce_forward
@@ -39,12 +46,8 @@ from liger_kernel.transformers.swiglu import LigerExperts
 from liger_kernel.transformers.swiglu import LigerPhi3SwiGLUMLP
 from liger_kernel.transformers.swiglu import LigerSwiGLUMLP
 
-try:
-    import peft
-
-    PEFT_AVAILABLE = True
-except ImportError:
-    PEFT_AVAILABLE = False
+if PEFT_AVAILABLE:
+    from liger_kernel.transformers._patches._common import peft as peft
 
 transformer_version = version.parse(transformers.__version__)
 
@@ -58,89 +61,6 @@ if transformer_version < MIN_SUPPORTED_TRANSFORMERS_VERSION:
     )
 
 IS_TRANSFORMERS_V5_OR_LATER = version.parse(transformers.__version__) >= version.parse("5.0.0")
-
-
-def _bind_method_to_module(module, method_name: str, new_method: Callable):
-    # Binds a new method to a module instance so that self is passed as the first argument
-    module.__dict__[method_name] = new_method.__get__(module, module.__class__)
-
-
-def _patch_rms_norm_module(module, offset=0.0, eps=1e-6, casting_mode="llama", in_place=True, row_mode=None):
-    # Check if the module is a PEFT ModulesToSaveWrapper
-    # If it is, we need to patch the modules_to_save.default and original_modules
-    if PEFT_AVAILABLE and isinstance(module, peft.utils.other.ModulesToSaveWrapper):
-        module.modules_to_save.default.offset = offset
-        module.modules_to_save.default.casting_mode = casting_mode
-        module.modules_to_save.default.variance_epsilon = (
-            getattr(module, "variance_epsilon", None) or getattr(module, "eps", None) or eps
-        )
-        module.modules_to_save.default.in_place = in_place
-        module.modules_to_save.default.row_mode = row_mode
-        module.original_module.offset = offset
-        module.original_module.casting_mode = casting_mode
-        module.original_module.variance_epsilon = (
-            getattr(module, "variance_epsilon", None) or getattr(module, "eps", None) or eps
-        )
-        module.original_module.in_place = in_place
-        module.original_module.row_mode = row_mode
-        _bind_method_to_module(module.modules_to_save.default, "forward", LigerRMSNorm.forward)
-        _bind_method_to_module(module.modules_to_save.default, "extra_repr", LigerRMSNorm.extra_repr)
-        _bind_method_to_module(module.original_module, "forward", LigerRMSNorm.forward)
-        _bind_method_to_module(module.original_module, "extra_repr", LigerRMSNorm.extra_repr)
-        _bind_method_to_module(module.modules_to_save.default, "_get_name", lambda self: LigerRMSNorm.__name__)
-        _bind_method_to_module(module.original_module, "_get_name", lambda self: LigerRMSNorm.__name__)
-    else:
-        module.offset = offset
-        module.casting_mode = casting_mode
-        module.variance_epsilon = getattr(module, "variance_epsilon", None) or getattr(module, "eps", None) or eps
-        module.in_place = in_place
-        module.row_mode = row_mode
-        _bind_method_to_module(module, "forward", LigerRMSNorm.forward)
-        _bind_method_to_module(module, "extra_repr", LigerRMSNorm.extra_repr)
-        _bind_method_to_module(module, "_get_name", lambda self: LigerRMSNorm.__name__)
-
-
-def _patch_layer_norm_module(module, eps=1e-6):
-    # Check if the module is a PEFT ModulesToSaveWrapper
-    # If it is, we need to patch the modules_to_save.default and original_modules
-    if PEFT_AVAILABLE and isinstance(module, peft.utils.other.ModulesToSaveWrapper):
-        module.hidden_size = module.normalized_shape
-        _bind_method_to_module(module, "forward", LigerLayerNorm.forward)
-        _bind_method_to_module(module, "extra_repr", LigerLayerNorm.extra_repr)
-        module.modules_to_save.default.variance_epsilon = (
-            getattr(module, "variance_epsilon", None) or getattr(module, "eps", None) or eps
-        )
-        module.original_module.hidden_size = getattr(module, "hidden_size", None) or getattr(
-            module, "normalized_shape", None
-        )
-        module.original_module.variance_epsilon = (
-            getattr(module, "variance_epsilon", None) or getattr(module, "eps", None) or eps
-        )
-        module.original_module.hidden_size = getattr(module, "hidden_size", None) or getattr(
-            module, "normalized_shape", None
-        )
-        _bind_method_to_module(module.modules_to_save.default, "forward", LigerLayerNorm.forward)
-        _bind_method_to_module(module.modules_to_save.default, "extra_repr", LigerLayerNorm.extra_repr)
-        _bind_method_to_module(module.original_module, "forward", LigerLayerNorm.forward)
-        _bind_method_to_module(module.original_module, "extra_repr", LigerLayerNorm.extra_repr)
-        _bind_method_to_module(module.modules_to_save.default, "_get_name", lambda self: LigerLayerNorm.__name__)
-        _bind_method_to_module(module.original_module, "_get_name", lambda self: LigerLayerNorm.__name__)
-    else:
-        module.variance_epsilon = getattr(module, "variance_epsilon", None) or getattr(module, "eps", None) or eps
-        module.hidden_size = getattr(module, "hidden_size", None) or getattr(module, "normalized_shape", None)
-        _bind_method_to_module(module, "forward", LigerLayerNorm.forward)
-        _bind_method_to_module(module, "extra_repr", LigerLayerNorm.extra_repr)
-        _bind_method_to_module(module, "_get_name", lambda self: LigerLayerNorm.__name__)
-
-
-def _patch_swiglu_module(module, liger_module):
-    _bind_method_to_module(module, "forward", liger_module.forward)
-    _bind_method_to_module(module, "_get_name", lambda self: liger_module.__name__)
-
-
-def _patch_geglu_module(module):
-    _bind_method_to_module(module, "forward", LigerGEGLUMLP.forward)
-    _bind_method_to_module(module, "_get_name", lambda self: LigerGEGLUMLP.__name__)
 
 
 def apply_liger_kernel_to_granite(
@@ -206,73 +126,6 @@ def apply_liger_kernel_to_granite(
 
         # get the base model from the model instance
         base_model: GraniteModel = getattr(model, model.base_model_prefix, model)
-
-        if rms_norm:
-            _patch_rms_norm_module(base_model.norm)
-
-        for decoder_layer in base_model.layers:
-            if swiglu:
-                _patch_swiglu_module(decoder_layer.mlp, LigerSwiGLUMLP)
-            if rms_norm:
-                _patch_rms_norm_module(decoder_layer.input_layernorm)
-                _patch_rms_norm_module(decoder_layer.post_attention_layernorm)
-
-
-def apply_liger_kernel_to_llama(
-    rope: bool = True,
-    cross_entropy: bool = False,
-    fused_linear_cross_entropy: bool = True,
-    rms_norm: bool = True,
-    swiglu: bool = True,
-    model: PreTrainedModel = None,
-) -> None:
-    """
-    Apply Liger kernels to replace original implementation in HuggingFace Llama models (2 and 3)
-
-    Args:
-        rope (bool): Whether to apply Liger's rotary position embedding. Default is True.
-        cross_entropy (bool): Whether to apply Liger's cross entropy loss. Default is False.
-        fused_linear_cross_entropy (bool):
-            Whether to apply Liger's fused linear cross entropy loss. Default is True.
-            `cross_entropy` and `fused_linear_cross_entropy` cannot both be True.
-            If `fused_linear_cross_entropy` is True, the logits will not be materialized but more memory efficient.
-        rms_norm (bool): Whether to apply Liger's RMSNorm. Default is True.
-        swiglu (bool): Whether to apply Liger's SwiGLU MLP. Default is True.
-        model (PreTrainedModel): The model instance to apply Liger kernels to, if the model has already been
-        loaded. Default is None.
-    """
-
-    assert not (cross_entropy and fused_linear_cross_entropy), (
-        "cross_entropy and fused_linear_cross_entropy cannot both be True."
-    )
-
-    from transformers.models.llama import modeling_llama
-    from transformers.models.llama.modeling_llama import LlamaModel
-
-    if rope:
-        modeling_llama.apply_rotary_pos_emb = liger_rotary_pos_emb
-    if rms_norm:
-        modeling_llama.LlamaRMSNorm = LigerRMSNorm
-    if swiglu:
-        modeling_llama.LlamaMLP = LigerSwiGLUMLP
-
-    if cross_entropy:
-        from transformers.loss.loss_utils import nn
-
-        nn.functional.cross_entropy = liger_cross_entropy
-
-    if fused_linear_cross_entropy:
-        if model is not None:
-            model.forward = MethodType(llama_lce_forward, model)
-        else:
-            modeling_llama.LlamaForCausalLM.forward = llama_lce_forward
-
-    if model is not None:
-        # The model instance already exists, so we need to additionally patch the
-        # instance variables that reference already-instantiated modules (e.g. LlamaRMSNorm or LlamaMLP)
-
-        # get the base model from the model instance
-        base_model: LlamaModel = getattr(model, model.base_model_prefix, model)
 
         if rms_norm:
             _patch_rms_norm_module(base_model.norm)
@@ -3093,8 +2946,6 @@ def apply_liger_kernel_to_qwen3_5(
 
     from liger_kernel.transformers.model.qwen3_5 import lce_forward as qwen3_5_lce_forward
     from liger_kernel.transformers.model.qwen3_5 import lce_forward_for_multimodal as qwen3_5_lce_forward_for_multimodal
-    from liger_kernel.transformers.monkey_patch import _patch_rms_norm_module
-    from liger_kernel.transformers.monkey_patch import _patch_swiglu_module
     from liger_kernel.transformers.rms_norm import LigerRMSNormForQwen3Next
     from liger_kernel.transformers.swiglu import LigerQwen3MoeSwiGLUMLP
 
