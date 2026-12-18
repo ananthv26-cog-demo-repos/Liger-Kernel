@@ -15,6 +15,8 @@ from cutlass import Int32
 from cutlass import Int64
 from cutlass.cute.runtime import from_dlpack
 
+from liger_kernel.ops._host_utils import _next_power_of_2 as _next_power_of_2
+
 torch2cute_dtype_map = {
     torch.float16: Float16,
     torch.bfloat16: BFloat16,
@@ -47,19 +49,6 @@ def ensure_cuda_context():
     (err,) = driver.cuCtxSetCurrent(primary)
     if err != driver.CUresult.CUDA_SUCCESS:
         raise RuntimeError(f"cuCtxSetCurrent failed: {err}")
-
-
-def _next_power_of_2(n: int) -> int:
-    """Return the smallest power of 2 greater than or equal to n."""
-    n -= 1
-    n |= n >> 1
-    n |= n >> 2
-    n |= n >> 4
-    n |= n >> 8
-    n |= n >> 16
-    n |= n >> 32
-    n += 1
-    return n
 
 
 def to_cute_tensor(t, leading_dim=None, assumed_align=16):

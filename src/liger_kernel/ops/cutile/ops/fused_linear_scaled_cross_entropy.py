@@ -6,6 +6,7 @@ import os
 import cuda.tile as ct
 import torch
 
+from liger_kernel.ops._host_utils import _validate_temperature as _validate_temperature
 from liger_kernel.ops.cutile.ops.utils import LOG2E
 from liger_kernel.ops.cutile.ops.utils import _next_power_of_2
 from liger_kernel.ops.cutile.ops.utils import _select_cross_entropy_block_size
@@ -19,13 +20,6 @@ _BLACKWELL_LOGITS_WORKSPACE_BYTES = 512 * _MIB
 _BLACKWELL_MIN_TOKENS = 4096
 _BLACKWELL_MIN_VOCAB_SIZE = 131072
 _WORKSPACE_MB_ENV = "LIGER_CUTILE_SCALED_CE_WORKSPACE_MB"
-
-
-def _validate_temperature(temperature):
-    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
-        raise TypeError("temperature must be a real number")
-    if not math.isfinite(temperature) or temperature <= 0:
-        raise ValueError("temperature must be finite and > 0")
 
 
 def _validate_input_metadata(_input, weight, target):

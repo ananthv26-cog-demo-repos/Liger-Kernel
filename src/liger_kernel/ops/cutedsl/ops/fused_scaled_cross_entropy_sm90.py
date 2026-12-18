@@ -65,11 +65,11 @@ rounded in the epilogue, with no FP32 HBM accumulator or final cast.
 out-of-range target check.
 """
 
-import math
 import os
 
 import torch
 
+from liger_kernel.ops._host_utils import _validate_temperature as _validate_temperature
 from liger_kernel.ops.cutedsl.ops._fused_scaled_cross_entropy_backward_fused_sm90 import FusedBackwardConfig
 from liger_kernel.ops.cutedsl.ops._fused_scaled_cross_entropy_backward_fused_sm90 import fused_backward_one_kernel
 from liger_kernel.ops.cutedsl.ops._fused_scaled_cross_entropy_forward_fragment_sm90 import ScaledCEForwardFragmentConfig
@@ -101,13 +101,6 @@ _FORWARD_CONFIG_BY_SHAPE = {
 
 def _select_forward_config(tokens, hidden_size, vocab_size, return_entropy):
     return _FORWARD_CONFIG_BY_SHAPE.get((tokens, hidden_size, vocab_size, return_entropy))
-
-
-def _validate_temperature(temperature):
-    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
-        raise TypeError("temperature must be a real number")
-    if not math.isfinite(temperature) or temperature <= 0:
-        raise ValueError("temperature must be finite and > 0")
 
 
 def _validate_targets_enabled() -> bool:
