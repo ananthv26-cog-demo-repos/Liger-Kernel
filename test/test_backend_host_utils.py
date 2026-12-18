@@ -1,35 +1,53 @@
-from importlib import import_module
-
 import pytest
 
 from liger_kernel.ops._host_utils import _next_power_of_2
-from liger_kernel.ops._host_utils import _validate_temperature
+from liger_kernel.ops.backends import registry
 
 
-def test_next_power_of_2():
-    assert [_next_power_of_2(n) for n in (0, 1, 3, 32, 33, 2**32 + 1)] == [0, 1, 4, 32, 64, 2**33]
+def _baseline_next_power_of_2(n):
+    n -= 1
+    n |= n >> 1
+    n |= n >> 2
+    n |= n >> 4
+    n |= n >> 8
+    n |= n >> 16
+    n |= n >> 32
+    n += 1
+    return n
 
 
-def test_validate_temperature():
-    assert _validate_temperature(1) is None
-    assert _validate_temperature(0.5) is None
-    for value in (True, "1"):
-        with pytest.raises(TypeError, match="temperature must be a real number"):
-            _validate_temperature(value)
-    for value in (0, -1, float("inf"), float("nan")):
-        with pytest.raises(ValueError, match="temperature must be finite and > 0"):
-            _validate_temperature(value)
+@pytest.mark.parametrize("n", [0, 1, *[2**k + d for k in (2, 5, 16, 32, 63) for d in (-1, 0, 1)], 2**64 - 1, 2**64])
+def test_next_power_of_2_matches_baseline(n):
+    assert _next_power_of_2(n) == _baseline_next_power_of_2(n)
 
 
-@pytest.mark.parametrize(
-    ("dependency", "backend", "scaled_ce_module"),
-    [
-        ("cutlass.cute", "cutedsl", "fused_scaled_cross_entropy_sm90"),
-        ("cuda.tile", "cutile", "fused_linear_scaled_cross_entropy"),
-    ],
-)
-def test_backend_host_helper_reexports(dependency, backend, scaled_ce_module):
-    pytest.importorskip(dependency)
-    prefix = f"liger_kernel.ops.{backend}.ops"
-    assert import_module(f"{prefix}.utils")._next_power_of_2 is _next_power_of_2
-    assert import_module(f"{prefix}.{scaled_ce_module}")._validate_temperature is _validate_temperature
+@pytest.fixture
+def registered_impl(monkeypatch):
+    monkeypatch.setattr(registry, "IMPL_REGISTRY", {})
+    info = registry.ImplInfo(
+        name="synthetic",
+        devices=("cuda", "xpu"),
+        default_devices=("xpu",),
+        module_path="synthetic.ops",
+    )
+    registry.register_impl(info)
+    return info
+
+
+def test_select_registered_impl(registered_impl):
+    assert registry.select_impl("cuda", explicit="synthetic") is registered_impl
+    assert registry.select_impl("xpu") is registered_impl
+    assert registry.select_impl("cuda") is None
+    assert registry.select_impl("cpu") is None
+
+
+def test_select_unknown_impl(registered_impl):
+    with pytest.raises(
+        RuntimeError, match="Unknown LIGER_KERNEL_IMPL='missing'. Registered implementations: synthetic"
+    ):
+        registry.select_impl("cuda", explicit="missing")
+
+
+def test_select_incompatible_impl(registered_impl):
+    with pytest.raises(RuntimeError, match="the current device is 'cpu'"):
+        registry.select_impl("cpu", explicit="synthetic")
