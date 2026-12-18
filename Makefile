@@ -14,7 +14,7 @@ test:
 
 test-cpu-contract:
 	CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 LIGER_KERNEL_IMPL="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-		OPENBLAS_NUM_THREADS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q \
+		OPENBLAS_NUM_THREADS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q --noconftest \
 		-p pytest_asyncio.plugin -o asyncio_default_fixture_loop_scope=function -o log_cli=false \
 		test/transformers/test_patch_contract.py test/transformers/test_auto_model.py
 

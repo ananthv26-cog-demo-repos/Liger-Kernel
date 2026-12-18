@@ -86,7 +86,9 @@ From the repository root, after installing the development dependencies (`python
 
 This offline gate targets under five seconds of wall time, including Python startup. It checks the
 Transformers patch signatures and defaults, registry routing, and package exports without constructing
-models or launching kernels. Intentional public API changes should update
+models or launching kernels. It bypasses the full suite's tensor-test fixtures and third-party pytest
+plugin autoload. For timing on CPU-only hosts, use matching CPU builds of PyTorch and torchvision;
+hiding CUDA devices does not eliminate CUDA wheel import overhead. Intentional public API changes should update
 `test/transformers/patch_api_snapshot.txt` and, if applicable, the alias expectations in
 `test/transformers/test_patch_contract.py`. The gate does not replace model or GPU correctness tests.
 
