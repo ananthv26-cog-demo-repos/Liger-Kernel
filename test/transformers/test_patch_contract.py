@@ -283,6 +283,19 @@ def test_llama_patch_uses_same_objects_at_old_and_new_paths():
         assert getattr(monkey_patch, name) is getattr(_common, name)
 
 
+def test_mistral_family_patches_use_same_objects_at_old_and_new_paths():
+    from liger_kernel.transformers._patches import mistral
+
+    for model_type in ("ministral", "mistral", "mixtral", "pixtral"):
+        fn_name = f"apply_liger_kernel_to_{model_type}"
+        fn = getattr(mistral, fn_name)
+        assert MODEL_TYPE_TO_APPLY_LIGER_FN[model_type] is fn
+        assert getattr(monkey_patch, fn_name) is fn
+        assert getattr(liger_transformers, fn_name) is fn
+    for lce_name in ("ministral_lce_forward", "mistral_lce_forward", "mixtral_lce_forward"):
+        assert getattr(monkey_patch, lce_name) is getattr(mistral, lce_name)
+
+
 def test_patch_and_auto_model_exports_are_lazy():
     from liger_kernel.transformers.auto_model import AutoLigerKernelForCausalLM
 
