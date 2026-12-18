@@ -1,4 +1,4 @@
-.PHONY: test test-verbose checkstyle test-convergence test-cutedsl test-cutile test-cute all serve build clean
+.PHONY: test test-verbose test-cpu-contract checkstyle test-convergence test-cutedsl test-cutile test-cute all serve build clean
 
 
 all: checkstyle test test-convergence
@@ -11,6 +11,12 @@ test:
 		--ignore=test/cutile \
 		--ignore=test/cute \
 		test/
+
+test-cpu-contract:
+	CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 LIGER_KERNEL_IMPL="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+		OPENBLAS_NUM_THREADS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q --noconftest \
+		-p pytest_asyncio.plugin -o asyncio_default_fixture_loop_scope=function -o log_cli=false \
+		test/transformers/test_patch_contract.py test/transformers/test_auto_model.py
 
 # Command to run pytest for CuTe DSL kernel tests
 # Requires nvidia-cutlass-dsl: pip install -e '.[cutedsl]'
@@ -50,10 +56,10 @@ coverage:
 
 # Command to run ruff for linting and formatting code
 checkstyle:
-	ruff check --output-format=concise .; ruff_check_status=$$?; \
-	ruff format --check --diff .; ruff_format_status=$$?; \
-	ruff check . --fix; \
-	ruff format .; \
+	python -m ruff check --output-format=concise .; ruff_check_status=$$?; \
+	python -m ruff format --check --diff .; ruff_format_status=$$?; \
+	python -m ruff check . --fix; \
+	python -m ruff format .; \
 	if [ $$ruff_check_status -ne 0 ] || [ $$ruff_format_status -ne 0 ]; then \
 		exit 1; \
 	fi

@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - migration/agent-friendly-reorg-ananth
   pull_request:
     branches:
       - main
+      - migration/agent-friendly-reorg-ananth
   merge_group:
     types: [checks_requested]
     branches:
