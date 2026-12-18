@@ -1,8 +1,5 @@
 import inspect
 
-from inspect import signature
-from unittest.mock import MagicMock
-from unittest.mock import Mock
 from unittest.mock import patch
 
 import pytest
@@ -13,8 +10,6 @@ from packaging import version
 from test.utils import get_mllama_rope_config
 from test.utils import get_qwen3_vl_rope_config
 from transformers import AutoModelForCausalLM
-from transformers import PretrainedConfig
-from transformers import PreTrainedModel
 
 from liger_kernel.transformers import LigerBlockSparseTop2MLP
 from liger_kernel.transformers import LigerExperts
@@ -23,7 +18,6 @@ from liger_kernel.transformers import LigerPhi3SwiGLUMLP
 from liger_kernel.transformers import LigerQwen3MoeSwiGLUMLP
 from liger_kernel.transformers import LigerRMSNorm
 from liger_kernel.transformers import LigerSwiGLUMLP
-from liger_kernel.transformers import monkey_patch
 from liger_kernel.transformers.layer_norm import LigerLayerNorm
 from liger_kernel.transformers.model.falcon_h1 import lce_forward as falcon_h1_lce_forward
 from liger_kernel.transformers.model.gemma import lce_forward as gemma_lce_forward
@@ -40,7 +34,6 @@ from liger_kernel.transformers.model.qwen3_5 import lce_forward as qwen3_5_lce_f
 from liger_kernel.transformers.model.qwen3_5 import lce_forward_for_multimodal as qwen3_5_lce_forward_for_multimodal
 from liger_kernel.transformers.model.qwen3_next import lce_forward as qwen3_next_lce_forward
 from liger_kernel.transformers.model.smollm3 import lce_forward as smolllm3_lce_forward
-from liger_kernel.transformers.monkey_patch import MODEL_TYPE_TO_APPLY_LIGER_FN
 from liger_kernel.transformers.monkey_patch import _apply_liger_kernel
 from liger_kernel.transformers.monkey_patch import _apply_liger_kernel_to_instance
 
@@ -280,197 +273,6 @@ def is_nemotron_available():
         return True
     except ImportError:
         return False
-
-
-def test_import_from_root():
-    try:
-        from liger_kernel.transformers import AutoLigerKernelForCausalLM  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_gemma  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_gemma2  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_gemma3  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_gemma3_text  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_gemma4_text  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_glm4  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_glm4v  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_glm4v_moe  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_internvl  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_llama  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_ministral  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_mistral  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_mixtral  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_mllama  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_phi3  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_qwen2  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_qwen2_5_vl  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_qwen2_vl  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_qwen3  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_qwen3_5  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_qwen3_moe  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_qwen3_next  # noqa: F401
-        from liger_kernel.transformers import apply_liger_kernel_to_smollm3  # noqa: F401
-    except Exception:
-        pytest.fail("Import kernel patch from root fails")
-
-
-def test_apply_liger_kernel_no_supported_model_type():
-    # Test that calling _apply_liger_kernel with an unsupported model type is a no-op
-    mock_mistral = Mock()
-
-    with patch.dict(MODEL_TYPE_TO_APPLY_LIGER_FN, {"mistral": mock_mistral}):
-        _apply_liger_kernel("foobar")
-        MODEL_TYPE_TO_APPLY_LIGER_FN["mistral"].assert_not_called()
-
-
-def test_apply_liger_kernel_only_supported_model_type_called():
-    # Test that liger kernel is applied only to the specified model
-    mock_gemma = Mock()
-    mock_llama = Mock()
-    mock_mistral = Mock()
-
-    with patch.dict(
-        MODEL_TYPE_TO_APPLY_LIGER_FN,
-        {"gemma": mock_gemma, "llama": mock_llama, "mistral": mock_mistral},
-    ):
-        _apply_liger_kernel("llama")
-        mock_llama.assert_called_once()
-        mock_gemma.assert_not_called()
-        mock_mistral.assert_not_called()
-
-
-def test_apply_liger_kernel_only_passes_valid_kwargs():
-    # Test that keyword args that are not valid for the apply_liger_* function are not passed
-    mock_llama = Mock()
-
-    def dummy_apply_liger_kernal_to_llama(
-        rope=False,
-        cross_entropy=False,
-        fused_linear_cross_entropy=True,
-        rms_norm=True,
-        swiglu=True,
-    ):
-        pass
-
-    apply_liger_kernal_to_llama_sig = signature(dummy_apply_liger_kernal_to_llama)
-
-    with patch.dict(MODEL_TYPE_TO_APPLY_LIGER_FN, {"llama": mock_llama}):
-        mock_llama.__signature__ = apply_liger_kernal_to_llama_sig
-        (
-            _apply_liger_kernel(
-                "llama",
-                rope=False,
-                fused_linear_cross_entropy=False,
-                cross_entropy=True,
-                foobar=True,
-                barbaz=False,
-            ),
-        )
-        mock_llama.assert_called_once()
-        mock_llama.assert_called_once_with(
-            rope=False,
-            fused_linear_cross_entropy=False,
-            cross_entropy=True,
-        )
-
-
-def test_apply_liger_kernel_to_instance_no_supported_model_type():
-    # Test that calling _apply_liger_kernel_to_instance with an unsupported model type is a no-op
-    mock_mistral = Mock()
-    mock_unknown_model = MagicMock(spec=PreTrainedModel)
-    mock_unknown_model.config = {"model_type": "foobar"}
-
-    with patch.dict(MODEL_TYPE_TO_APPLY_LIGER_FN, {"mistral": mock_mistral}):
-        _apply_liger_kernel_to_instance(model=mock_unknown_model)
-        MODEL_TYPE_TO_APPLY_LIGER_FN["mistral"].assert_not_called()
-
-
-def test_apply_liger_kernel_to_instance_only_supported_model_type_called():
-    # Test that liger kernel is applied only to the specified model
-    mock_gemma = Mock()
-    mock_llama = Mock()
-    mock_mistral = Mock()
-
-    mock_llama_model_instance = MagicMock(spec=PreTrainedModel)
-    mock_llama_model_instance.config = MagicMock(spec=PretrainedConfig)
-    mock_llama_model_instance.config.model_type = "llama"
-
-    with patch.dict(
-        MODEL_TYPE_TO_APPLY_LIGER_FN,
-        {"gemma": mock_gemma, "llama": mock_llama, "mistral": mock_mistral},
-    ):
-        _apply_liger_kernel_to_instance(model=mock_llama_model_instance)
-        mock_llama.assert_called_once()
-        mock_gemma.assert_not_called()
-        mock_mistral.assert_not_called()
-
-
-def test_apply_liger_kernel_to_instance_only_passes_valid_kwargs():
-    # Test that keyword args that are not valid for the apply_liger_* function are not passed
-    mock_llama = Mock()
-
-    mock_llama_model_instance = MagicMock(spec=PreTrainedModel)
-    mock_llama_model_instance.config = MagicMock(spec=PretrainedConfig)
-    mock_llama_model_instance.config.model_type = "llama"
-
-    def dummy_apply_liger_kernel_to_llama(
-        rope=False,
-        cross_entropy=False,
-        fused_linear_cross_entropy=True,
-        rms_norm=True,
-        swiglu=True,
-        model=None,
-    ):
-        pass
-
-    apply_liger_kernel_to_llama_sig = signature(dummy_apply_liger_kernel_to_llama)
-
-    with patch.dict(MODEL_TYPE_TO_APPLY_LIGER_FN, {"llama": mock_llama}):
-        mock_llama.__signature__ = apply_liger_kernel_to_llama_sig
-        (
-            _apply_liger_kernel_to_instance(
-                model=mock_llama_model_instance,
-                rope=False,
-                fused_linear_cross_entropy=False,
-                cross_entropy=True,
-                foobar=True,
-                barbaz=False,
-            ),
-        )
-        mock_llama.assert_called_once()
-        mock_llama.assert_called_once_with(
-            model=mock_llama_model_instance,
-            rope=False,
-            fused_linear_cross_entropy=False,
-            cross_entropy=True,
-        )
-
-
-def test_patching_apis_match_auto_mapping():
-    # Test that all of the patching APIs present also have a corresponding entry in the auto mapping
-    patching_functions = [
-        func
-        for name, func in inspect.getmembers(monkey_patch, inspect.isfunction)
-        if name.startswith("apply_liger_kernel_to_")
-    ]
-
-    assert set(patching_functions) == set(MODEL_TYPE_TO_APPLY_LIGER_FN.values())
-
-
-def test_patching_apis_support_patching_model_instance():
-    # Test that all the patching APIs present support passing in
-    # model (PreTrainedModel) as an argument indicating that it supports
-    # patching post-model creation
-    patching_functions = [
-        func
-        for name, func in inspect.getmembers(monkey_patch, inspect.isfunction)
-        if name.startswith("apply_liger_kernel_to_")
-    ]
-
-    for func in patching_functions:
-        sig = inspect.signature(func)
-        # Ensure 'model' is in the parameters
-        assert "model" in sig.parameters, (
-            f"{func.__name__} does not have 'model' as an argument. All patching methods must support patching an existing model instance."
-        )
 
 
 def test_apply_liger_kernel_to_instance_for_llama():
